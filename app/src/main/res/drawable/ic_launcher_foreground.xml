@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AK AI launcher foreground: a glowing purple/blue orb with a white
+     microphone, matching the in-app assistant orb. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M54,10c24.3,0 44,19.7 44,44s-19.7,44 -44,44 -44,-19.7 -44,-44 19.7,-44 44,-44z" />
+    <path
+        android:fillColor="#7C3AED"
+        android:pathData="M54,16c21,0 38,17 38,38s-17,38 -38,38 -38,-17 -38,-38 17,-38 38,-38z" />
+    <path
+        android:fillColor="#A855F7"
+        android:pathData="M54,22c17.7,0 32,14.3 32,32s-14.3,32 -32,32 -32,-14.3 -32,-32 14.3,-32 32,-32z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,34c3.3,0 6,2.7 6,6v12c0,3.3 -2.7,6 -6,6s-6,-2.7 -6,-6V40c0,-3.3 2.7,-6 6,-6zM68.6,56c0,6 -5.1,10.2 -10.6,10.2S47.4,62 47.4,56H43.8c0,6.8 5.4,12.5 12,13.4V76h4v-6.6c6.6,-1 12,-6.6 12,-13.4H68.6z" />
+</vector>

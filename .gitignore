@@ -1,0 +1,23 @@
+# Android / Gradle
+*.iml
+.gradle/
+local.properties
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing — NEVER commit the keystore or its credentials.
+keystore/
+keystore.properties
+*.keystore
+*.jks
+
+# Android Studio
+.idea/
+*.log
+
+# Backend
+backend/node_modules/
+backend/.env
