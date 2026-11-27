@@ -8,10 +8,14 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# Signing — NEVER commit the keystore or its credentials.
+# Signing — NEVER commit the release keystore or its credentials.
+# EXCEPTION: the committed debug.keystore uses the standard Android
+# debug credentials and exists so every CI build signs debug APKs with
+# the same key (installs as an update, not a fresh install).
 keystore/
 keystore.properties
 *.keystore
+!debug.keystore
 *.jks
 
 # Android Studio

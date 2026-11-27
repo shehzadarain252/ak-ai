@@ -56,32 +56,47 @@ object AppLauncher {
         "files" to null
     )
 
-    fun open(context: Context, spokenName: String): OpenResult {
-        val query = spokenName.trim().lowercase()
+    /** Names the speech recognizer often returns instead of the real app name. */
+    private val ALIASES: Map<String, String> = mapOf(
+        "tik tok" to "tiktok",
+        "tick tock" to "tiktok",
+        "theek to" to "tiktok",
+        "tictok" to "tiktok",
+        "tik tok lite" to "tiktok",
+        "watsapp" to "whatsapp",
+        "whats app" to "whatsapp",
+        "whats up" to "whatsapp",
+        "yt" to "youtube",
+        "u tube" to "youtube"
+    )
+
+    fun open(context: Context, spokenName: String, urdu: Boolean = false): OpenResult {
+        val query = ALIASES[spokenName.trim().lowercase()] ?: spokenName.trim().lowercase()
         val known = KNOWN_APPS[query]
         if (known != null || KNOWN_APPS.containsKey(query)) {
-            return openKnown(context, query, known)
+            return openKnown(context, query, known, urdu)
         }
         // Generic lookup: installed apps whose label matches the words.
         val matches = findInstalledByLabel(context, query)
         return when {
             matches.isEmpty() -> OpenResult.Failed(
                 spokenName,
-                "I couldn't find an app called $spokenName on this phone."
+                if (urdu) "Is phone par $spokenName naam ki koi app nahi mili."
+                else "I couldn't find an app called $spokenName on this phone."
             )
-            matches.size == 1 -> launchPackage(context, matches.first().second, matches.first().first)
+            matches.size == 1 -> launchPackage(context, matches.first().second, matches.first().first, urdu)
             else -> {
                 // Prefer an exact label match.
                 val exact = matches.firstOrNull { it.first.lowercase() == query }
-                if (exact != null) launchPackage(context, exact.second, exact.first)
+                if (exact != null) launchPackage(context, exact.second, exact.first, urdu)
                 else OpenResult.Multiple(matches.map { it.first })
             }
         }
     }
 
-    private fun openKnown(context: Context, name: String, packageName: String?): OpenResult {
+    private fun openKnown(context: Context, name: String, packageName: String?, urdu: Boolean): OpenResult {
         if (packageName != null) {
-            return launchPackage(context, packageName, prettyName(name))
+            return launchPackage(context, packageName, prettyName(name), urdu)
         }
         val intent = when (name) {
             "camera" -> Intent(MediaStore.ACTION_IMAGE_CAPTURE)
@@ -99,20 +114,33 @@ object AppLauncher {
             "files" -> packageIntent(context, "com.google.android.documentsui")
                 ?: packageIntent(context, "com.android.documentsui")
             else -> null
-        } ?: return OpenResult.Failed(name, "I don't know how to open $name on this phone.")
+        } ?: return OpenResult.Failed(
+            name,
+            if (urdu) "Mujhe nahi pata ke $name is phone par kaise kholun."
+            else "I don't know how to open $name on this phone."
+        )
         return try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
             OpenResult.Opened(prettyName(name))
         } catch (e: ActivityNotFoundException) {
-            OpenResult.Failed(name, "That app isn't available on this phone.")
+            OpenResult.Failed(
+                name,
+                if (urdu) "Ye app is phone par nahi hai."
+                else "That app isn't available on this phone."
+            )
         }
     }
 
     private fun packageIntent(context: Context, packageName: String): Intent? =
         context.packageManager.getLaunchIntentForPackage(packageName)
 
-    private fun launchPackage(context: Context, packageName: String, displayName: String): OpenResult {
+    private fun launchPackage(
+        context: Context,
+        packageName: String,
+        displayName: String,
+        urdu: Boolean = false
+    ): OpenResult {
         val intent = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: return OpenResult.NotInstalled(displayName, packageName)
         return try {
@@ -120,7 +148,10 @@ object AppLauncher {
             context.startActivity(intent)
             OpenResult.Opened(displayName)
         } catch (e: ActivityNotFoundException) {
-            OpenResult.Failed(displayName, "That app couldn't be opened.")
+            OpenResult.Failed(
+                displayName,
+                if (urdu) "Ye app khul nahi saki." else "That app couldn't be opened."
+            )
         }
     }
 

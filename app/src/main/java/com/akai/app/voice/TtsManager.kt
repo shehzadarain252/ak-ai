@@ -23,6 +23,10 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pendingLanguageTag: String? = null
+    private var pendingSpeak: String? = null
+    /** Last language the caller asked for that this phone cannot speak. */
+    var unavailableLanguageTag: String? = null
+        private set
 
     init {
         tts = TextToSpeech(context.applicationContext, this)
@@ -40,6 +44,10 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             })
             pendingLanguageTag?.let { setLanguage(it) }
             pendingLanguageTag = null
+            pendingSpeak?.let { text ->
+                pendingSpeak = null
+                speak(text)
+            }
         }
     }
 
@@ -47,7 +55,10 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     /**
      * Sets the spoken language. Returns true when the language is
-     * supported on this device, false otherwise (caller must say so).
+     * supported on this device, false otherwise — in that case the
+     * engine falls back to US English so speech keeps working instead
+     * of going silent, and [unavailableLanguageTag] records the tag
+     * so the UI can tell the user why.
      */
     fun setLanguage(tag: String): Boolean {
         if (!ready) {
@@ -56,8 +67,27 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         }
         val locale = Locale.forLanguageTag(tag)
         val result = tts?.setLanguage(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
-        return result != TextToSpeech.LANG_MISSING_DATA &&
-            result != TextToSpeech.LANG_NOT_SUPPORTED
+        if (result == TextToSpeech.LANG_MISSING_DATA ||
+            result == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            // Try the bare language ("en" for "en-PK") before giving up —
+            // many phones have generic English but no en-PK voice.
+            val bare = tts?.setLanguage(Locale(locale.language))
+                ?: TextToSpeech.LANG_NOT_SUPPORTED
+            if (bare != TextToSpeech.LANG_MISSING_DATA &&
+                bare != TextToSpeech.LANG_NOT_SUPPORTED
+            ) {
+                unavailableLanguageTag = null
+                return true
+            }
+            unavailableLanguageTag = tag
+            // Fall back to a voice this phone definitely has, so the
+            // assistant keeps speaking instead of going silent.
+            tts?.setLanguage(Locale.US)
+            return false
+        }
+        unavailableLanguageTag = null
+        return true
     }
 
     /** Voices installed on this device for the given language tag. */
@@ -87,8 +117,20 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun speak(text: String) {
-        if (!ready || text.isBlank()) return
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        if (text.isBlank()) return
+        if (!ready) {
+            // TTS is still starting up — queue the reply instead of
+            // dropping it silently; onInit speaks it.
+            pendingSpeak = text
+            return
+        }
+        val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        if (result == TextToSpeech.ERROR) {
+            // The current language failed to speak (e.g. missing voice
+            // data) — retry once in US English instead of staying silent.
+            tts?.setLanguage(Locale.US)
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        }
     }
 
     fun stop() {

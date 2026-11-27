@@ -133,8 +133,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     return
                 }
                 _uiState.update { it.copy(state = AssistantState.IDLE, transcript = "") }
-                addAssistantMessage(message)
-                speak(message)
+                val text = translateSpeechError(message)
+                addAssistantMessage(text)
+                speak(text)
             }
         }
         ttsManager.onSpeechStart = {
@@ -299,9 +300,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun answerWithAi(question: String) {
         val backendUrl = _uiState.value.backendUrl
         if (backendUrl.isBlank()) {
-            val message = "I don't have an AI backend set up, so I can't answer that yet. " +
-                "I can still open apps, call people, set alarms, and check the weather — " +
-                "or add a backend URL in Settings for full AI chat."
+            val message = if (isUrduLanguage()) {
+                "Maine abhi AI backend set nahi kiya, is liye is sawal ka jawab nahi de sakta. " +
+                    "Main phir bhi apps khol sakta hoon, call kar sakta hoon, alarm laga sakta hoon aur mausam bata sakta hoon — " +
+                    "poori AI chat ke liye Settings mein backend URL daalo."
+            } else {
+                "I don't have an AI backend set up, so I can't answer that yet. " +
+                    "I can still open apps, call people, set alarms, and check the weather — " +
+                    "or add a backend URL in Settings for full AI chat."
+            }
             addAssistantMessage(message)
             speak(message)
             return
@@ -313,8 +320,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 speak(answer)
             },
             onFailure = { error ->
-                val message = "I couldn't reach the AI backend: ${error.message ?: "unknown error"}. " +
-                    "Check the backend URL in Settings and your internet connection."
+                val message = if (isUrduLanguage()) {
+                    "AI backend tak nahi pahunch saka: ${error.message ?: "pata nahi kyun"}. " +
+                        "Settings mein backend URL aur internet connection check karo."
+                } else {
+                    "I couldn't reach the AI backend: ${error.message ?: "unknown error"}. " +
+                        "Check the backend URL in Settings and your internet connection."
+                }
                 addAssistantMessage(message)
                 speak(message)
             }
@@ -355,11 +367,74 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun applyTtsSettings() {
         val state = _uiState.value
-        ttsManager.setLanguage(resolveLanguage(state.language))
+        val tag = resolveLanguage(state.language)
+        val ok = ttsManager.setLanguage(tag)
         ttsManager.setSpeechRate(state.speechRate)
         ttsManager.setPitch(state.pitch)
         if (state.ttsVoice.isNotBlank()) ttsManager.setVoice(state.ttsVoice)
         refreshVoices()
+        // The phone has no voice data for this language: say so once,
+        // in the user's language, instead of going silent.
+        if (!ok && languageWarningTag != tag) {
+            languageWarningTag = tag
+            val langName = when {
+                tag.startsWith("ur", ignoreCase = true) -> "Urdu"
+                tag.startsWith("hi", ignoreCase = true) -> "Hindi"
+                tag.startsWith("ar", ignoreCase = true) -> "Arabic"
+                else -> tag
+            }
+            val message = if (tag.startsWith("ur", ignoreCase = true)) {
+                "Is phone par $langName ki awaaz installed nahi hai, is liye main English mein bol raha hoon. " +
+                    "$langName awaaz ke liye Google TTS settings mein $langName voice data install karo."
+            } else {
+                "This phone has no voice data for $langName, so I'm speaking in English. " +
+                    "Install $langName voice data in Google TTS settings to hear it."
+            }
+            addAssistantMessage(message)
+            speak(message)
+        } else if (ok) {
+            languageWarningTag = null
+        }
+    }
+
+    /** Last language tag we already warned about, so the notice shows once. */
+    private var languageWarningTag: String? = null
+
+    /** True when the user speaks Urdu (setting or device locale). */
+    private fun isUrduLanguage(): Boolean {
+        val tag = _uiState.value.language
+        return tag.startsWith("ur", ignoreCase = true) ||
+            (tag == "auto" && Locale.getDefault().language == "ur")
+    }
+
+    /** Speech-recognizer errors, in the user's language. */
+    private fun translateSpeechError(message: String): String {
+        if (!isUrduLanguage()) return message
+        return when (message) {
+            "I didn't catch that. Please try again." ->
+                "Samajh nahi aaya. Dobara saaf bolo."
+            "I didn't hear anything. Tap the microphone and try again." ->
+                "Maine kuch nahi suna. Mic par tap karo aur dobara koshish karo."
+            "No internet connection for speech recognition. Check your connection and try again." ->
+                "Speech ke liye internet nahi hai. Connection check karo aur dobara koshish karo."
+            "Microphone permission is missing. Please allow it in Settings." ->
+                "Mic ki permission nahi hai. Settings mein allow karo."
+            "Speech recognition is not available on this device." ->
+                "Is phone par speech recognition nahi hai."
+            "Microphone permission is required to listen." ->
+                "Sunne ke liye mic ki permission chahiye."
+            "Speech recognition stopped unexpectedly." ->
+                "Speech recognition achanak band ho gaya."
+            "The speech recognizer is busy. Please try again in a moment." ->
+                "Recognizer busy hai. Thodi der mein dobara koshish karo."
+            "The speech service had an error. Please try again." ->
+                "Speech service mein error aaya. Dobara koshish karo."
+            "Speech recognition failed. Please try again." ->
+                "Speech recognition fail ho gaya. Dobara koshish karo."
+            "Microphone error. Please try again." ->
+                "Mic mein error hai. Dobara koshish karo."
+            else -> message
+        }
     }
 
     private fun refreshVoices() {

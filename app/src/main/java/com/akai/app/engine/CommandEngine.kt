@@ -62,11 +62,24 @@ class CommandEngine(
     private val reminderStore: ReminderStore
 ) {
 
+    /** True when the user speaks Urdu — replies use Roman Urdu then. */
+    private var urdu = false
+
+    /** Pick the reply text for the user's language (Roman Urdu / English). */
+    private fun t(en: String, ur: String): String = if (urdu) ur else en
+
     // ------------------------------------------------------------------
     // Entry point
     // ------------------------------------------------------------------
 
     suspend fun handle(rawText: String, pending: PendingAction?): EngineOutcome {
+        // Resolve the reply language once per turn ("auto" = device locale).
+        val tag = settings.language.first()
+        urdu = when {
+            tag.startsWith("ur", ignoreCase = true) -> true
+            tag == "auto" -> Locale.getDefault().language == "ur"
+            else -> false
+        }
         return try {
             handleInner(rawText, pending)
         } catch (_: ContactPermissionMissingException) {
@@ -74,7 +87,10 @@ class CommandEngine(
             // same command once it is granted (see AssistantViewModel).
             EngineOutcome.RequestPermission(
                 permission = Manifest.permission.READ_CONTACTS,
-                rationale = "AK AI needs access to your contacts to find who you mean.",
+                rationale = t(
+                    "AK AI needs access to your contacts to find who you mean.",
+                    "Contacts dekhne ki permission chahiye taaki main naam se dhoond sakun."
+                ),
                 retryCommand = rawText
             )
         }
@@ -82,7 +98,9 @@ class CommandEngine(
 
     private suspend fun handleInner(rawText: String, pending: PendingAction?): EngineOutcome {
         val text = normalize(rawText)
-        if (text.isBlank()) return EngineOutcome.Reply("I didn't hear anything. Please try again.")
+        if (text.isBlank()) return EngineOutcome.Reply(
+            t("I didn't hear anything. Please try again.", "Maine kuch nahi suna. Dobara koshish karo.")
+        )
 
         // A confirmation or a compose flow is waiting — handle it first.
         if (pending != null) {
@@ -91,15 +109,20 @@ class CommandEngine(
             // Not a yes/no/cancel: fall through and treat as a new command.
         }
 
-        if (isCancel(text)) return EngineOutcome.Reply("Okay, cancelled.")
+        if (isCancel(text)) return EngineOutcome.Reply(t("Okay, cancelled.", "Theek hai, cancel kar diya."))
         if (isGreeting(text)) return EngineOutcome.Reply(greetingReply())
-        if (isHelp(text)) return EngineOutcome.Reply(HELP_TEXT)
+        if (isHelp(text)) return EngineOutcome.Reply(t(HELP_TEXT, HELP_TEXT_UR))
         if (isWhoAreYou(text)) return EngineOutcome.Reply(
-            "I'm AK AI, your voice assistant. I can open apps, call people, " +
-                "send messages, set alarms, check the weather, and search the web. " +
-                "Say “what can you do” any time to hear the full list."
+            t(
+                "I'm AK AI, your voice assistant. I can open apps, call people, " +
+                    "send messages, set alarms, check the weather, and search the web. " +
+                    "Say “what can you do” any time to hear the full list.",
+                "Main AK AI hoon, aapka voice assistant. Main apps khol sakta hoon, call kar sakta hoon, " +
+                    "message bhej sakta hoon, alarm laga sakta hoon, mausam bata sakta hoon aur web search kar sakta hoon. " +
+                    "Poori list ke liye kaho “tum kya kar sakte ho”."
+            )
         )
-        if (isThanks(text)) return EngineOutcome.Reply("You're welcome.")
+        if (isThanks(text)) return EngineOutcome.Reply(t("You're welcome.", "Koi baat nahi, khushi hui."))
 
         // Time & date
         if (isTimeQuestion(text)) return EngineOutcome.Reply(timeReply())
@@ -116,7 +139,7 @@ class CommandEngine(
         if (isListReminders(text)) return listRemindersOutcome()
         if (isClearReminders(text)) {
             reminderStore.clear()
-            return EngineOutcome.Reply("All reminders cleared.")
+            return EngineOutcome.Reply(t("All reminders cleared.", "Saari reminders clear kar di."))
         }
         reminderOutcome(text)?.let { return it }
 
@@ -150,7 +173,12 @@ class CommandEngine(
             is PendingAction.SendSms -> sendSms(pending.name, pending.number, pending.body)
             is PendingAction.WhatsAppSend -> openWhatsApp(pending.name, pending.number, pending.body)
             is PendingAction.WhatsAppCompose, is PendingAction.SmsCompose ->
-                EngineOutcome.Reply("That message wasn't finished. Please dictate it again.")
+                EngineOutcome.Reply(
+                    t(
+                        "That message wasn't finished. Please dictate it again.",
+                        "Message poora nahi hua. Dobara batao."
+                    )
+                )
         }
     }
 
@@ -161,24 +189,30 @@ class CommandEngine(
     private suspend fun handlePending(text: String, pending: PendingAction): EngineOutcome? {
         // Compose flows: the whole turn is the message body.
         if (pending is PendingAction.WhatsAppCompose) {
-            if (isCancel(text)) return EngineOutcome.Reply("Okay, I won't send anything.")
+            if (isCancel(text)) return EngineOutcome.Reply(t("Okay, I won't send anything.", "Theek hai, kuch nahi bhejta."))
             return EngineOutcome.Confirm(
-                prompt = "Here's your WhatsApp message to ${pending.name}: “$text”. " +
-                    "Should I open WhatsApp with it?",
+                prompt = t(
+                    "Here's your WhatsApp message to ${pending.name}: “$text”. " +
+                        "Should I open WhatsApp with it?",
+                    "Aapka WhatsApp message ${pending.name} ko: “$text”. WhatsApp kholun?"
+                ),
                 pending = PendingAction.WhatsAppSend(pending.name, pending.number, text)
             )
         }
         if (pending is PendingAction.SmsCompose) {
-            if (isCancel(text)) return EngineOutcome.Reply("Okay, I won't send anything.")
+            if (isCancel(text)) return EngineOutcome.Reply(t("Okay, I won't send anything.", "Theek hai, kuch nahi bhejta."))
             return EngineOutcome.Confirm(
-                prompt = "Here's your text message to ${pending.name}: “$text”. Should I send it?",
+                prompt = t(
+                    "Here's your text message to ${pending.name}: “$text”. Should I send it?",
+                    "Aapka message ${pending.name} ko: “$text”. Bhej dun?"
+                ),
                 pending = PendingAction.SendSms(pending.name, pending.number, text)
             )
         }
         // Yes / no for call / SMS / WhatsApp confirmations.
         if (isYes(text)) return executePending(pending)
-        if (isNo(text)) return EngineOutcome.Reply("Okay, I won't do that.")
-        if (isCancel(text)) return EngineOutcome.Reply("Okay, cancelled.")
+        if (isNo(text)) return EngineOutcome.Reply(t("Okay, I won't do that.", "Theek hai, nahi karta."))
+        if (isCancel(text)) return EngineOutcome.Reply(t("Okay, cancelled.", "Theek hai, cancel kar diya."))
         return null // not an answer to the confirmation — treat as a new command
     }
 
@@ -205,13 +239,23 @@ class CommandEngine(
 
     private fun greetingReply(): String {
         val hour = LocalDateTime.now().hour
-        val part = when (hour) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..20 -> "Good evening"
-            else -> "Hello"
+        return if (urdu) {
+            val part = when (hour) {
+                in 5..11 -> "Subah bakhair"
+                in 12..16 -> "Dopahar bakhair"
+                in 17..20 -> "Shaam bakhair"
+                else -> "Assalam o alaikum"
+            }
+            "$part! Main AK AI hoon. Kya madad karun?"
+        } else {
+            val part = when (hour) {
+                in 5..11 -> "Good morning"
+                in 12..16 -> "Good afternoon"
+                in 17..20 -> "Good evening"
+                else -> "Hello"
+            }
+            "$part! I'm AK AI. How can I help?"
         }
-        return "$part! I'm AK AI. How can I help?"
     }
 
     private fun isHelp(text: String) =
@@ -241,13 +285,13 @@ class CommandEngine(
     private fun timeReply(): String {
         val now = LocalDateTime.now()
         val formatted = now.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
-        return "It's $formatted."
+        return t("It's $formatted.", "Abhi $formatted baj rahe hain.")
     }
 
     private fun dateReply(): String {
         val now = LocalDateTime.now()
         val formatted = now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH))
-        return "Today is $formatted."
+        return t("Today is $formatted.", "Aaj $formatted hai.")
     }
 
     // ------------------------------------------------------------------
@@ -259,15 +303,15 @@ class CommandEngine(
         return when {
             text.contains("volume up") || text.contains("increase volume") -> {
                 audio.adjustVolume(AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
-                EngineOutcome.Reply("Volume up.")
+                EngineOutcome.Reply(t("Volume up.", "Volume barha diya."))
             }
             text.contains("volume down") || text.contains("decrease volume") -> {
                 audio.adjustVolume(AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
-                EngineOutcome.Reply("Volume down.")
+                EngineOutcome.Reply(t("Volume down.", "Volume kam kar diya."))
             }
             text.contains("mute") -> {
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
-                EngineOutcome.Reply("Muted.")
+                EngineOutcome.Reply(t("Muted.", "Mute kar diya."))
             }
             else -> null
         }
@@ -281,18 +325,31 @@ class CommandEngine(
         if (!hasPermission(Manifest.permission.CAMERA)) {
             return EngineOutcome.RequestPermission(
                 permission = Manifest.permission.CAMERA,
-                rationale = "AK AI needs the camera permission to switch the flashlight.",
+                rationale = t(
+                    "AK AI needs the camera permission to switch the flashlight.",
+                    "Flashlight ke liye camera ki permission chahiye."
+                ),
                 retryCommand = text
             )
         }
         return try {
             val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val cameraId = cameraManager.cameraIdList.firstOrNull()
-                ?: return EngineOutcome.Reply("This phone has no flashlight.")
+                ?: return EngineOutcome.Reply(t("This phone has no flashlight.", "Is phone mein flashlight nahi hai."))
             cameraManager.setTorchMode(cameraId, turnOn)
-            EngineOutcome.Reply(if (turnOn) "Flashlight on." else "Flashlight off.")
+            EngineOutcome.Reply(
+                t(
+                    if (turnOn) "Flashlight on." else "Flashlight off.",
+                    if (turnOn) "Flashlight on kar di." else "Flashlight band kar di."
+                )
+            )
         } catch (e: Exception) {
-            EngineOutcome.Reply("I couldn't switch the flashlight: ${e.message ?: "unknown error"}.")
+            EngineOutcome.Reply(
+                t(
+                    "I couldn't switch the flashlight: ${e.message ?: "unknown error"}.",
+                    "Flashlight on nahi ho saki: ${e.message ?: "pata nahi kyun"}."
+                )
+            )
         }
     }
 
@@ -310,7 +367,10 @@ class CommandEngine(
             ?.takeIf { it.isNotBlank() }
             ?: settings.lastCity.first().takeIf { it.isNotBlank() }
             ?: return EngineOutcome.Reply(
-                "Which city? Say “weather in Lahore”, for example."
+                t(
+                    "Which city? Say “weather in Lahore”, for example.",
+                    "Kis sheher ka mausam? Jaise “Lahore ka mausam”."
+                )
             )
         val result = weatherRepository.getWeather(city)
         return result.fold(
@@ -319,14 +379,22 @@ class CommandEngine(
                 val temp = info.temperatureC?.let { "${it.toInt()} degrees" } ?: "unknown temperature"
                 val place = if (info.country != null) "${info.placeName}, ${info.country}" else info.placeName
                 EngineOutcome.Reply(
-                    "In $place it's $temp with ${info.condition}." +
-                        (info.windKmh?.let { " Wind ${it.toInt()} kilometres per hour." } ?: "")
+                    t(
+                        "In $place it's $temp with ${info.condition}." +
+                            (info.windKmh?.let { " Wind ${it.toInt()} kilometres per hour." } ?: ""),
+                        "$place mein $temp hai, ${info.condition}." +
+                            (info.windKmh?.let { " Hawa ${it.toInt()} kilometre per hour." } ?: "")
+                    )
                 )
             },
             onFailure = { error ->
                 EngineOutcome.Reply(
-                    "I couldn't get the weather for $city. " +
-                        (error.message ?: "Check your internet connection and try again.")
+                    t(
+                        "I couldn't get the weather for $city. " +
+                            (error.message ?: "Check your internet connection and try again."),
+                        "$city ka mausam nahi mil saka. " +
+                            (error.message ?: "Internet check karo aur dobara koshish karo.")
+                    )
                 )
             }
         )
@@ -344,11 +412,11 @@ class CommandEngine(
 
     private suspend fun listRemindersOutcome(): EngineOutcome {
         val list = reminderStore.reminders.first()
-        if (list.isEmpty()) return EngineOutcome.Reply("You have no reminders.")
+        if (list.isEmpty()) return EngineOutcome.Reply(t("You have no reminders.", "Aapki koi reminder nahi hai."))
         val lines = list.take(5).joinToString("\n") { reminder ->
             "- ${reminder.text}"
         }
-        return EngineOutcome.Reply("Your reminders:\n$lines")
+        return EngineOutcome.Reply(t("Your reminders:\n$lines", "Aapki reminders:\n$lines"))
     }
 
     private suspend fun reminderOutcome(text: String): EngineOutcome? {
@@ -360,7 +428,10 @@ class CommandEngine(
         val (whenMillis, label) = when {
             atPart.isNotBlank() -> {
                 val parsed = NumberParser.parseTime(atPart) ?: return EngineOutcome.Reply(
-                    "I couldn't understand the time. Say “remind me to call Sara at 7 pm”."
+                    t(
+                        "I couldn't understand the time. Say “remind me to call Sara at 7 pm”.",
+                        "Time samajh nahi aaya. Jaise “remind me to call Sara at 7 pm”."
+                    )
                 )
                 val target = LocalDateTime.now()
                     .withHour(parsed.first).withMinute(parsed.second).withSecond(0).withNano(0)
@@ -372,7 +443,10 @@ class CommandEngine(
             }
             inPart.isNotBlank() -> {
                 val minutes = NumberParser.parseDurationMinutes(inPart) ?: return EngineOutcome.Reply(
-                    "I couldn't understand the delay. Say “remind me to drink water in 20 minutes”."
+                    t(
+                        "I couldn't understand the delay. Say “remind me to drink water in 20 minutes”.",
+                        "Waqt samajh nahi aaya. Jaise “remind me to drink water in 20 minutes”."
+                    )
                 )
                 (now + minutes * 60 * 1000L) to "in $minutes minutes"
             }
@@ -382,8 +456,12 @@ class CommandEngine(
         // Also set a real alarm/timer so the phone alerts the user.
         val alarmOk = setAlarmOrTimer(task, whenMillis, now)
         return EngineOutcome.Reply(
-            "Reminder saved: $task, $label." +
-                if (alarmOk) " I'll alert you with an alarm." else " It's saved in your reminders list."
+            t(
+                "Reminder saved: $task, $label." +
+                    if (alarmOk) " I'll alert you with an alarm." else " It's saved in your reminders list.",
+                "Reminder save kar li: $task, $label." +
+                    if (alarmOk) " Alarm se alert kar dunga." else " Ye aapki reminders list mein save hai."
+            )
         )
     }
 
@@ -429,7 +507,10 @@ class CommandEngine(
         if (alarmMatch != null) {
             val parsed = NumberParser.parseTime(alarmMatch.groupValues[1])
                 ?: return EngineOutcome.Reply(
-                    "I couldn't understand the time. Say “set alarm for 7 am”."
+                    t(
+                        "I couldn't understand the time. Say “set alarm for 7 am”.",
+                        "Time samajh nahi aaya. Jaise “set alarm for 7 am”."
+                    )
                 )
             return try {
                 val intent = Intent(AlarmClock.ACTION_SET_ALARM)
@@ -439,9 +520,19 @@ class CommandEngine(
                     .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
-                EngineOutcome.Reply("Alarm set for ${NumberParser.formatTime(parsed.first, parsed.second)}.")
+                EngineOutcome.Reply(
+                    t(
+                        "Alarm set for ${NumberParser.formatTime(parsed.first, parsed.second)}.",
+                        "Alarm laga diya ${NumberParser.formatTime(parsed.first, parsed.second)} ke liye."
+                    )
+                )
             } catch (_: Exception) {
-                EngineOutcome.Reply("I couldn't set the alarm — this phone has no clock app that accepts it.")
+                EngineOutcome.Reply(
+                    t(
+                        "I couldn't set the alarm — this phone has no clock app that accepts it.",
+                        "Alarm nahi lag saka — is phone mein clock app nahi hai jo isko le sake."
+                    )
+                )
             }
         }
         // "set timer for 10 minutes"
@@ -449,7 +540,10 @@ class CommandEngine(
         if (timerMatch != null) {
             val minutes = NumberParser.parseDurationMinutes(timerMatch.groupValues[1])
                 ?: return EngineOutcome.Reply(
-                    "I couldn't understand the length. Say “set timer for 10 minutes”."
+                    t(
+                        "I couldn't understand the length. Say “set timer for 10 minutes”.",
+                        "Waqt samajh nahi aaya. Jaise “set timer for 10 minutes”."
+                    )
                 )
             return try {
                 val intent = Intent(AlarmClock.ACTION_SET_TIMER)
@@ -458,9 +552,14 @@ class CommandEngine(
                     .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
-                EngineOutcome.Reply("Timer set for $minutes minutes.")
+                EngineOutcome.Reply(t("Timer set for $minutes minutes.", "$minutes minute ka timer laga diya."))
             } catch (_: Exception) {
-                EngineOutcome.Reply("I couldn't set the timer — this phone has no clock app that accepts it.")
+                EngineOutcome.Reply(
+                    t(
+                        "I couldn't set the timer — this phone has no clock app that accepts it.",
+                        "Timer nahi lag saka — is phone mein clock app nahi hai jo isko le sake."
+                    )
+                )
             }
         }
         return null
@@ -473,18 +572,49 @@ class CommandEngine(
 
     private suspend fun whatsAppOutcome(text: String): EngineOutcome? {
         if (!text.contains("whatsapp")) return null
-        // Bare "whatsapp" just opens the app.
-        if (text == "whatsapp") {
-            return when (val result = AppLauncher.open(context, "whatsapp")) {
-                is OpenResult.Opened -> EngineOutcome.Reply("Opening WhatsApp.")
+        // Bare "whatsapp", or "whatsapp open karo" / "whatsapp kholo" — open the app.
+        // (Without this, "open karo" was read as a contact name.)
+        val afterWhatsapp = text.removePrefix("whatsapp").trim().removePrefix("ko").trim()
+        if (afterWhatsapp.isEmpty() || afterWhatsapp in setOf(
+                "open", "open karo", "open kar", "kholo", "khol", "karo", "kar"
+            )
+        ) {
+            return when (val result = AppLauncher.open(context, "whatsapp", urdu)) {
+                is OpenResult.Opened -> EngineOutcome.Reply(t("Opening WhatsApp.", "WhatsApp khol raha hoon."))
                 is OpenResult.NotInstalled -> EngineOutcome.Reply(
-                    "WhatsApp isn't installed on this phone."
+                    t("WhatsApp isn't installed on this phone.", "WhatsApp is phone par installed nahi hai.")
                 )
                 is OpenResult.Multiple -> EngineOutcome.Reply(
-                    "I found several apps: ${result.matches.joinToString(", ")}."
+                    t(
+                        "I found several apps: ${result.matches.joinToString(", ")}.",
+                        "Kai apps milin: ${result.matches.joinToString(", ")}."
+                    )
                 )
                 is OpenResult.Failed -> EngineOutcome.Reply(result.reason)
             }
+        }
+        // "isko whatsapp karo" / "usko whatsapp karo" — no name yet: ask whom.
+        if (text.startsWith("isko whatsapp") || text.startsWith("usko whatsapp")) {
+            return EngineOutcome.Reply(
+                t(
+                    "Whom should I WhatsApp? Say a name, like “WhatsApp Sara”.",
+                    "Kisko WhatsApp karun? Naam batao, jaise “WhatsApp Sara”."
+                )
+            )
+        }
+        // "Ali ko whatsapp karo hello" — name first, then the message.
+        val nameFirstWithBody =
+            Regex("^(\\S+)\\s+ko\\s+whatsapp\\s+(?:karo|kar)\\s+(.+)$").find(text)
+        if (nameFirstWithBody != null) {
+            return whatsAppWithMessage(
+                nameFirstWithBody.groupValues[1].trim(),
+                nameFirstWithBody.groupValues[2].trim()
+            )
+        }
+        // "Ali ko whatsapp karo" — name first, ask what to say.
+        val nameFirst = Regex("^(\\S+)\\s+ko\\s+whatsapp\\s+(?:karo|kar)?$").find(text)
+        if (nameFirst != null) {
+            return whatsAppAskMessage(nameFirst.groupValues[1].trim())
         }
         // "whatsapp Sara say hello there"
         val sayMatch = Regex("whatsapp\\s+(.+?)\\s+say\\s+(.+)").find(text)
@@ -508,20 +638,29 @@ class CommandEngine(
 
     private suspend fun whatsAppWithMessage(name: String, body: String): EngineOutcome {
         val contact = resolveContact(name) ?: return EngineOutcome.Reply(
-            "I couldn't find $name in your contacts. WhatsApp needs a contact with a phone number."
+            t(
+                "I couldn't find $name in your contacts. WhatsApp needs a contact with a phone number.",
+                "$name aapke contacts mein nahi mila. WhatsApp ke liye contact mein phone number hona chahiye."
+            )
         )
         return EngineOutcome.Confirm(
-            prompt = "Here's your WhatsApp message to ${contact.name}: “$body”. Should I open WhatsApp with it?",
+            prompt = t(
+                "Here's your WhatsApp message to ${contact.name}: “$body”. Should I open WhatsApp with it?",
+                "Aapka WhatsApp message ${contact.name} ko: “$body”. WhatsApp kholun?"
+            ),
             pending = PendingAction.WhatsAppSend(contact.name, contact.number, body)
         )
     }
 
     private suspend fun whatsAppAskMessage(name: String): EngineOutcome {
         val contact = resolveContact(name) ?: return EngineOutcome.Reply(
-            "I couldn't find $name in your contacts."
+            t("I couldn't find $name in your contacts.", "$name aapke contacts mein nahi mila.")
         )
         return EngineOutcome.Confirm(
-            prompt = "What should I say to ${contact.name} on WhatsApp?",
+            prompt = t(
+                "What should I say to ${contact.name} on WhatsApp?",
+                "${contact.name} ko WhatsApp par kya kehna hai?"
+            ),
             pending = PendingAction.WhatsAppCompose(contact.name, contact.number)
         )
     }
@@ -535,11 +674,17 @@ class CommandEngine(
             val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
             EngineOutcome.Reply(
-                "Opening WhatsApp with your message to $name. Tap Send in WhatsApp to send it."
+                t(
+                    "Opening WhatsApp with your message to $name. Tap Send in WhatsApp to send it.",
+                    "$name ko message ke saath WhatsApp khol raha hoon. Bhejne ke liye WhatsApp mein Send par tap karo."
+                )
             )
         } catch (_: Exception) {
             EngineOutcome.Reply(
-                "I couldn't open WhatsApp. Make sure WhatsApp is installed on this phone."
+                t(
+                    "I couldn't open WhatsApp. Make sure WhatsApp is installed on this phone.",
+                    "WhatsApp nahi khul saka. Check karo ke WhatsApp is phone par installed hai."
+                )
             )
         }
     }
@@ -561,6 +706,33 @@ class CommandEngine(
     // ------------------------------------------------------------------
 
     private suspend fun smsOutcome(text: String): EngineOutcome? {
+        // "isko message karo" / "usko sms karo" / "message karo" — no name yet: ask whom.
+        if (text == "message karo" || text == "message kar" || text == "sms karo" ||
+            text == "isko message karo" || text == "isko message kar" ||
+            text == "usko message karo" || text == "usko message kar" ||
+            text == "isko sms karo" || text == "usko sms karo"
+        ) {
+            return EngineOutcome.Reply(
+                t(
+                    "Whom should I message? Say a name, like “message Sara”.",
+                    "Kisko message karun? Naam batao, jaise “Sara ko message karo”."
+                )
+            )
+        }
+        // "Ali ko message karo hello" — name first, then the message.
+        val nameFirstWithBody =
+            Regex("^(\\S+)\\s+ko\\s+(?:message|sms|text)\\s+(?:karo|kar)\\s+(.+)$").find(text)
+        if (nameFirstWithBody != null) {
+            val target = nameFirstWithBody.groupValues[1].trim()
+            val body = nameFirstWithBody.groupValues[2].trim()
+            if (target.isNotBlank() && body.isNotBlank()) return smsWithMessage(target, body)
+        }
+        // "Ali ko message karo" / "Ali ko sms karo" — name first, ask what to say.
+        val nameFirst = Regex("^(\\S+)\\s+ko\\s+(?:message|sms|text)\\s+(?:karo|kar)?$").find(text)
+        if (nameFirst != null) {
+            val target = nameFirst.groupValues[1].trim()
+            if (target.isNotBlank()) return smsAskMessage(target)
+        }
         val isSms = text.contains("text ") || text.startsWith("sms") || text.contains("send sms") ||
             text.contains("send a text") || text.contains("send message to")
         if (!isSms) return null
@@ -580,12 +752,18 @@ class CommandEngine(
 
     private suspend fun smsWithMessage(target: String, body: String): EngineOutcome {
         val resolved = resolveTarget(target) ?: return EngineOutcome.Reply(
-            "I couldn't find $target in your contacts, and it doesn't look like a phone number."
+            t(
+                "I couldn't find $target in your contacts, and it doesn't look like a phone number.",
+                "$target aapke contacts mein nahi mila, aur ye phone number bhi nahi lagta."
+            )
         )
         val (name, number) = resolved
         return if (settings.confirmSms.first()) {
             EngineOutcome.Confirm(
-                prompt = "Here's your text message to $name: “$body”. Should I send it?",
+                prompt = t(
+                    "Here's your text message to $name: “$body”. Should I send it?",
+                    "Aapka message $name ko: “$body”. Bhej dun?"
+                ),
                 pending = PendingAction.SendSms(name, number, body)
             )
         } else {
@@ -595,11 +773,14 @@ class CommandEngine(
 
     private suspend fun smsAskMessage(target: String): EngineOutcome {
         val resolved = resolveTarget(target) ?: return EngineOutcome.Reply(
-            "I couldn't find $target in your contacts, and it doesn't look like a phone number."
+            t(
+                "I couldn't find $target in your contacts, and it doesn't look like a phone number.",
+                "$target aapke contacts mein nahi mila, aur ye phone number bhi nahi lagta."
+            )
         )
         val (name, number) = resolved
         return EngineOutcome.Confirm(
-            prompt = "What should I text to $name?",
+            prompt = t("What should I text to $name?", "$name ko kya likhun?"),
             pending = PendingAction.SmsCompose(name, number)
         )
     }
@@ -608,16 +789,24 @@ class CommandEngine(
         if (!hasPermission(Manifest.permission.SEND_SMS)) {
             return EngineOutcome.RequestPermission(
                 permission = Manifest.permission.SEND_SMS,
-                rationale = "AK AI needs SMS permission to send the message to $name.",
+                rationale = t(
+                    "AK AI needs SMS permission to send the message to $name.",
+                    "SMS bhejne ke liye permission chahiye."
+                ),
                 retryPending = PendingAction.SendSms(name, number, body)
             )
         }
         return try {
             @Suppress("DEPRECATION")
             SmsManager.getDefault().sendTextMessage(number, null, body, null, null)
-            EngineOutcome.Reply("Message sent to $name.")
+            EngineOutcome.Reply(t("Message sent to $name.", "$name ko message bhej diya."))
         } catch (e: Exception) {
-            EngineOutcome.Reply("The message to $name could not be sent: ${e.message ?: "unknown error"}.")
+            EngineOutcome.Reply(
+                t(
+                    "The message to $name could not be sent: ${e.message ?: "unknown error"}.",
+                    "$name ko message nahi bhej saka: ${e.message ?: "pata nahi kyun"}."
+                )
+            )
         }
     }
 
@@ -634,7 +823,7 @@ class CommandEngine(
         if (number != null) {
             return if (settings.confirmCalls.first()) {
                 EngineOutcome.Confirm(
-                    prompt = "Call $number?",
+                    prompt = t("Call $number?", "$number par call karun?"),
                     pending = PendingAction.DialNumber(number)
                 )
             } else {
@@ -642,11 +831,14 @@ class CommandEngine(
             }
         }
         val contact = resolveContact(target) ?: return EngineOutcome.Reply(
-            "I couldn't find $target in your contacts."
+            t("I couldn't find $target in your contacts.", "$target aapke contacts mein nahi mila.")
         )
         return if (settings.confirmCalls.first()) {
             EngineOutcome.Confirm(
-                prompt = "Call ${contact.name} at ${contact.number}?",
+                prompt = t(
+                    "Call ${contact.name} at ${contact.number}?",
+                    "${contact.name} ko ${contact.number} par call karun?"
+                ),
                 pending = PendingAction.CallContact(contact.name, contact.number)
             )
         } else {
@@ -658,7 +850,10 @@ class CommandEngine(
         if (!hasPermission(Manifest.permission.CALL_PHONE)) {
             return EngineOutcome.RequestPermission(
                 permission = Manifest.permission.CALL_PHONE,
-                rationale = "AK AI needs the phone permission to place the call to $displayName.",
+                rationale = t(
+                    "AK AI needs the phone permission to place the call to $displayName.",
+                    "Call karne ke liye phone ki permission chahiye."
+                ),
                 retryPending = PendingAction.CallContact(displayName, number)
             )
         }
@@ -666,9 +861,14 @@ class CommandEngine(
             val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$number"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-            EngineOutcome.Reply("Calling $displayName.")
+            EngineOutcome.Reply(t("Calling $displayName.", "$displayName ko call kar raha hoon."))
         } catch (e: Exception) {
-            EngineOutcome.Reply("I couldn't place the call: ${e.message ?: "unknown error"}.")
+            EngineOutcome.Reply(
+                t(
+                    "I couldn't place the call: ${e.message ?: "unknown error"}.",
+                    "Call nahi ho saki: ${e.message ?: "pata nahi kyun"}."
+                )
+            )
         }
     }
 
@@ -677,18 +877,30 @@ class CommandEngine(
     // ------------------------------------------------------------------
 
     private fun openAppOutcome(text: String): EngineOutcome? {
-        val match = Regex("^(?:open|launch|start|kholo|khol|kholein)\\s+(.+)$").find(text)
-            ?: return null
-        val name = match.groupValues[1].trim()
+        // "open whatsapp" / "kholo youtube" — verb first.
+        val verbFirst = Regex("^(?:open|launch|start|kholo|khol|kholein)\\s+(.+)$").find(text)
+        // "whatsapp open karo" / "tiktok ko open karo" — verb last (Roman Urdu word order).
+        val verbLast =
+            Regex("^(.+?)\\s+(?:open karo|open kar|kholo|khol|open|launch|karo|kar)$").find(text)
+        val rawName = verbFirst?.groupValues?.get(1) ?: verbLast?.groupValues?.get(1) ?: return null
+        // "tiktok ko open karo" leaves "tiktok ko" — drop the trailing "ko".
+        val name = rawName.trim().removeSuffix("ko").trim()
         if (name.isBlank()) return null
-        return when (val result = AppLauncher.open(context, name)) {
-            is OpenResult.Opened -> EngineOutcome.Reply("Opening ${result.displayName}.")
+        return when (val result = AppLauncher.open(context, name, urdu)) {
+            is OpenResult.Opened -> EngineOutcome.Reply(t("Opening ${result.displayName}.", "${result.displayName} khol raha hoon."))
             is OpenResult.NotInstalled -> EngineOutcome.Reply(
-                "I couldn't find ${result.displayName} on this phone. " +
-                    "Would you like me to open its Play Store page?"
+                t(
+                    "I couldn't find ${result.displayName} on this phone. " +
+                        "Would you like me to open its Play Store page?",
+                    "${result.displayName} is phone par nahi mila. " +
+                        "Kya main iska Play Store page kholun?"
+                )
             )
             is OpenResult.Multiple -> EngineOutcome.Reply(
-                "I found several apps: ${result.matches.joinToString(", ")}. Which one did you mean?"
+                t(
+                    "I found several apps: ${result.matches.joinToString(", ")}. Which one did you mean?",
+                    "Kai apps milin: ${result.matches.joinToString(", ")}. Konsi wali?"
+                )
             )
             is OpenResult.Failed -> EngineOutcome.Reply(result.reason)
         }
@@ -702,7 +914,10 @@ class CommandEngine(
         val youtube = Regex("search youtube for (.+)").find(text)
         if (youtube != null) {
             val query = youtube.groupValues[1].trim()
-            return openWeb("https://www.youtube.com/results?search_query=" + urlEncode(query), "Searching YouTube for $query.")
+            return openWeb(
+                "https://www.youtube.com/results?search_query=" + urlEncode(query),
+                t("Searching YouTube for $query.", "YouTube par $query search kar raha hoon.")
+            )
         }
         val web = Regex("^(?:search(?: for| the web for)?|google|search google for)\\s+(.+)").find(text)
         if (web != null) {
@@ -710,7 +925,7 @@ class CommandEngine(
             if (query.isBlank()) return null
             return openWeb(
                 "https://www.google.com/search?q=" + urlEncode(query),
-                "Searching the web for $query."
+                t("Searching the web for $query.", "Web par $query search kar raha hoon.")
             )
         }
         return null
@@ -723,7 +938,7 @@ class CommandEngine(
             context.startActivity(intent)
             EngineOutcome.Reply(spoken)
         } catch (_: Exception) {
-            EngineOutcome.Reply("I couldn't open the browser on this phone.")
+            EngineOutcome.Reply(t("I couldn't open the browser on this phone.", "Is phone par browser nahi khul saka."))
         }
     }
 
@@ -764,6 +979,12 @@ class CommandEngine(
 
     private fun normalize(raw: String): String {
         var text = raw.lowercase(Locale.ROOT).trim()
+        // The Urdu recognizer often returns Urdu script — transliterate
+        // the command words the engine understands, so "واٹس ایپ کھولو"
+        // works the same as "whatsapp kholo".
+        for ((urduWord, latin) in URDU_SCRIPT_WORDS) {
+            text = text.replace(urduWord, latin)
+        }
         // Strip a leading wake word if the user said one.
         for (wake in listOf("hey ak ai", "hey ak", "hey a k", "ok ak", "ak ai")) {
             if (text.startsWith(wake)) {
@@ -775,12 +996,45 @@ class CommandEngine(
     }
 
     companion object {
+        /** Urdu-script words the recognizer may return, mapped to Latin. */
+        private val URDU_SCRIPT_WORDS = mapOf(
+            "واٹس ایپ" to "whatsapp",
+            "واٹساپ" to "whatsapp",
+            "کھولو" to "kholo",
+            "کھولیں" to "kholo",
+            "کھول" to "khol",
+            "ٹک ٹاک" to "tiktok",
+            "میسج" to "message",
+            "پیغام" to "message",
+            "کال" to "call",
+            "کرو" to "karo",
+            "کریں" to "karo",
+            "اس کو" to "isko",
+            "اُس کو" to "usko",
+            "کو" to "ko",
+            "یوٹیوب" to "youtube",
+            "فیس بک" to "facebook",
+            "انسٹاگرام" to "instagram",
+            "کیمرہ" to "camera",
+            "گھڑی" to "clock",
+            "الارم" to "alarm",
+            "موسم" to "weather",
+            "وقت" to "time",
+            "تاریخ" to "date"
+        )
+
         const val HELP_TEXT = "Here's what I can do. Say “open WhatsApp” or “open YouTube” to open apps. " +
             "Say “call Sara” to call a contact, or “call zero three double zero” to dial a number. " +
             "Say “WhatsApp Sara” to send a WhatsApp message, or “text Sara hello” for an SMS. " +
             "Say “set alarm for 7 am”, “set timer for 10 minutes”, or “remind me to drink water in 20 minutes”. " +
             "Say “weather in Lahore”, “what time is it”, or “search for best biryani recipe”. " +
             "For general questions, add a backend URL in Settings and I'll answer with AI."
+
+        const val HELP_TEXT_UR = "Main ye sab kar sakta hoon. “WhatsApp kholo” ya “YouTube kholo” kaho. " +
+            "“Sara ko call karo” se call hogi, “Sara ko message karo” se SMS. " +
+            "“Subah 7 baje alarm lagao”, “10 minute ka timer lagao”, ya “20 minute mein paani peene ki reminder do”. " +
+            "“Lahore ka mausam”, “time kya hai”, ya “biryani recipe search karo” bhi keh sakte ho. " +
+            "Aam sawalon ke liye Settings mein backend URL daalo, phir main AI se jawab dunga."
     }
 
     class ContactPermissionMissingException : Exception("READ_CONTACTS permission is missing")

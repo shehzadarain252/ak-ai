@@ -11,8 +11,8 @@ android {
         applicationId = "com.akai.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -41,6 +41,17 @@ android {
     }
 
     signingConfigs {
+        // Debug signing: a COMMITTED debug keystore, so every CI build is
+        // signed with the same debug key and installs as an UPDATE over
+        // the previous debug APK. (A debug keystore is not a secret —
+        // these are the standard Android debug credentials — and the
+        // release keystore is never committed; see above.)
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             keystoreProps["storeFile"]?.let { storeFile = file(it) }
             keystoreProps["storePassword"]?.let { storePassword = it }
