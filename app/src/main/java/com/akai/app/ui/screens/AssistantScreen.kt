@@ -106,7 +106,7 @@ fun AssistantScreen(
         ) {
             StatusPill(state = uiState.state)
 
-            AiOrb(state = uiState.state, size = 230.dp)
+            AiOrb(state = uiState.state, orbSize = 230.dp)
 
             VoiceWaveform(
                 active = uiState.state == AssistantState.LISTENING ||

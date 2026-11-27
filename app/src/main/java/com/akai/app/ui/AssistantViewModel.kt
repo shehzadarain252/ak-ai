@@ -153,19 +153,18 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 settings.language, settings.ttsVoice, settings.speechRate, settings.pitch,
                 settings.continuous, settings.wakeWord, settings.rememberContext,
                 settings.backendUrl, settings.confirmCalls, settings.confirmSms
-            ) { language, voice, rate, pitchValue, continuousValue, wakeWordValue,
-                rememberContextValue, backendUrlValue, confirmCallsValue, confirmSmsValue ->
+            ) { values ->
                 AssistantUiState(
-                    language = language,
-                    ttsVoice = voice,
-                    speechRate = rate,
-                    pitch = pitchValue,
-                    continuous = continuousValue,
-                    wakeWord = wakeWordValue,
-                    rememberContext = rememberContextValue,
-                    backendUrl = backendUrlValue,
-                    confirmCalls = confirmCallsValue,
-                    confirmSms = confirmSmsValue
+                    language = values[0] as String,
+                    ttsVoice = values[1] as String,
+                    speechRate = values[2] as Float,
+                    pitch = values[3] as Float,
+                    continuous = values[4] as Boolean,
+                    wakeWord = values[5] as Boolean,
+                    rememberContext = values[6] as Boolean,
+                    backendUrl = values[7] as String,
+                    confirmCalls = values[8] as Boolean,
+                    confirmSms = values[9] as Boolean
                 )
             }.collect { partial ->
                 val current = _uiState.value

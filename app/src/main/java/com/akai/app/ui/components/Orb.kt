@@ -38,7 +38,7 @@ import kotlin.math.sin
 fun AiOrb(
     state: AssistantState,
     modifier: Modifier = Modifier,
-    size: Dp = 260.dp
+    orbSize: Dp = 260.dp
 ) {
     val pulseDuration = when (state) {
         AssistantState.LISTENING -> 900
@@ -72,8 +72,8 @@ fun AiOrb(
         label = "orbPulse2"
     )
 
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.size(size)) {
+    Box(modifier = modifier.size(orbSize), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.size(orbSize)) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseRadius = size.minDimension / 2f * 0.62f
             // Outer glow
@@ -124,7 +124,7 @@ fun AiOrb(
             imageVector = Icons.Filled.Mic,
             contentDescription = "Microphone",
             tint = Color.White,
-            modifier = Modifier.size(size * 0.28f)
+            modifier = Modifier.size(orbSize * 0.28f)
         )
     }
 }

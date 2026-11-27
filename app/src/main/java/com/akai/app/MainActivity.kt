@@ -125,9 +125,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent?.getBooleanExtra(EXTRA_AUTO_LISTEN, false) == true) {
+        if (intent.getBooleanExtra(EXTRA_AUTO_LISTEN, false)) {
             viewModel.startListening()
         }
     }
